@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Event Registration System</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 850px; margin: 30px auto; padding: 0 16px; background: #f8f9fa; }
+    h1, h2 { color: #1f2937; }
+    .card { background: white; padding: 16px; margin-bottom: 14px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    input, select, button { padding: 8px 10px; margin: 6px 0; width: 100%; box-sizing: border-box; }
+    button { background: #2563eb; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; }
+    button:hover { background: #1d4ed8; }
+    button.cancel-btn { background: #dc2626; width: auto; padding: 5px 10px; }
+    .badge { display: inline-block; padding: 3px 8px; font-size: 12px; border-radius: 4px; background: #e0e7ff; color: #1e40af; }
+    .msg { font-weight: bold; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Event Registration System</h1>
+
+  <div class="grid">
+    <div>
+      <h2>Upcoming Events</h2>
+      <div id="eventsList"></div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>Register for an Event</h2>
+        <select id="eventSelect"></select>
+        <input type="text" id="userName" placeholder="Your Full Name" />
+        <input type="email" id="userEmail" placeholder="Your Email Address" />
+        <button onclick="registerEvent()">Submit Registration</button>
+        <p class="msg" id="regMessage"></p>
+      </div>
+
+      <div class="card">
+        <h2>Manage My Registrations</h2>
+        <input type="email" id="lookupEmail" placeholder="Enter your email to filter (or leave blank for all)" />
+        <button onclick="loadRegistrations()">View Registrations</button>
+        <div id="registrationsList" style="margin-top: 12px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>Organizer: Add New Event</h2>
+        <input type="text" id="evTitle" placeholder="Event Title" />
+        <input type="text" id="evDesc" placeholder="Description" />
+        <input type="date" id="evDate" />
+        <input type="text" id="evLocation" placeholder="Location" />
+        <input type="number" id="evCapacity" placeholder="Capacity (e.g. 50)" />
+        <button onclick="createEvent()">Create Event</button>
+        <p class="msg" id="orgMessage"></p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function loadEvents() {
+      const res = await fetch('/api/events');
+      const events = await res.json();
+      const list = document.getElementById('eventsList');
+      const select = document.getElementById('eventSelect');
+
+      list.innerHTML = '';
+      select.innerHTML = '';
+
+      events.forEach(ev => {
+        const seatsLeft = ev.capacity - ev.registered_count;
+        list.innerHTML += `
+          <div class="card">
+            <h3>${ev.title}</h3>
+            <p>${ev.description}</p>
+            <p><strong>Date:</strong> ${ev.date} | <strong>Location:</strong> ${ev.location}</p>
+            <span class="badge">Seats Available: ${seatsLeft} / ${ev.capacity}</span>
+          </div>
+        `;
+        select.innerHTML += `<option value="${ev.id}">${ev.title} (${ev.date})</option>`;
+      });
+    }
+
+    async function registerEvent() {
+      const event_id = document.getElementById('eventSelect').value;
+      const user_name = document.getElementById('userName').value.trim();
+      const user_email = document.getElementById('userEmail').value.trim();
+      const msg = document.getElementById('regMessage');
+
+      const res = await fetch('/api/registrations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ event_id, user_name, user_email })
+      });
+      const data = await res.json();
+      msg.style.color = res.ok ? 'green' : 'red';
+      msg.textContent = res.ok ? data.message : data.error;
+
+      if (res.ok) {
+        document.getElementById('lookupEmail').value = user_email;
+        loadEvents();
+        loadRegistrations();
+      }
+    }
+
+    async function loadRegistrations() {
+      const email = document.getElementById('lookupEmail').value.trim();
+      const url = email ? `/api/registrations?email=${encodeURIComponent(email)}` : '/api/registrations';
+      const res = await fetch(url);
+      const regs = await res.json();
+      const container = document.getElementById('registrationsList');
+
+      if (regs.length === 0) {
+        container.innerHTML = '<p>No registrations found.</p>';
+        return;
+      }
+
+      container.innerHTML = regs.map(r => `
+        <div style="border-bottom: 1px solid #e5e7eb; padding: 8px 0;">
+          <strong>${r.event_title}</strong> (${r.event_date})<br/>
+          ${r.user_name} (${r.user_email}) — <em>${r.status.toUpperCase()}</em>
+          ${r.status === 'confirmed' ? `<br/><button class="cancel-btn" onclick="cancelReg(${r.id})">Cancel</button>` : ''}
+        </div>
+      `).join('');
+    }
+
+    async function cancelReg(id) {
+      await fetch(`/api/registrations/${id}`, { method: 'DELETE' });
+      loadEvents();
+      loadRegistrations();
+    }
+
+    async function createEvent() {
+      const title = document.getElementById('evTitle').value.trim();
+      const description = document.getElementById('evDesc').value.trim();
+      const date = document.getElementById('evDate').value;
+      const location = document.getElementById('evLocation').value.trim();
+      const capacity = document.getElementById('evCapacity').value;
+      const msg = document.getElementById('orgMessage');
+
+      const res = await fetch('/api/events', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, description, date, location, capacity })
+      });
+      const data = await res.json();
+      msg.style.color = res.ok ? 'green' : 'red';
+      msg.textContent = res.ok ? data.message : data.error;
+      if (res.ok) loadEvents();
+    }
+
+    loadEvents();
+    loadRegistrations();
+  </script>
+</body>
+</html>
